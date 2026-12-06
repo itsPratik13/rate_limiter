@@ -3,9 +3,11 @@ package main
 import (
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/itsPratik13/rate_limiter/internal/limiter"
+	"github.com/itsPratik13/rate_limiter/internal/limiter/redis"
 )
 
 func health(c *gin.Context) {
@@ -24,18 +26,42 @@ func Logger() gin.HandlerFunc {
 func BlockRequests(l *limiter.Limiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !l.AllowRequest() {
-			c.AbortWithStatusJSON(429,gin.H{"messsage":"too many requests"})
+			c.AbortWithStatusJSON(429, gin.H{"messsage": "too many requests"})
 			return
 		}
 		c.Next()
 	}
 }
+func RedisBlockRequests(l *limiter.FixedWindowLimiter) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		key := "rate_limit:" + c.ClientIP()
+		allowed, err := l.AllowRedisRequest(c.Request.Context(), key)
+		if err != nil {
+			log.Println("Rate limiter error:", err)
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+				"message": "rate limiter error",
+			})
+			return
+		}
+		if !allowed {
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"message": "too many requests",
+			})
+			return
+		}
+		c.Next()
+
+	}
+}
 func main() {
 	router := gin.Default()
-
 	router.Use(Logger())
+	rdb := redis.NewRedisClient()
+	defer rdb.Close()
 	tokenBucket := limiter.NewLimiter(5, 1)
+	redisFixedWindow:=limiter.NewFixedWindowLimiter(rdb,5,10*time.Second)
 
-	router.GET("/health", BlockRequests(tokenBucket), health)
+	router.GET("/tokenBucket", BlockRequests(tokenBucket), health)
+	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow), health)
 	router.Run(":3000")
 }
