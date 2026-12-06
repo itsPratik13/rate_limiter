@@ -1,0 +1,2 @@
+ $env:Path = "F:\gcc\ucrt64\bin;" + $env:Path
+>> $env:CGO_ENABLED = "1"
