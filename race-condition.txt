@@ -1,2 +1,15 @@
  $env:Path = "F:\gcc\ucrt64\bin;" + $env:Path
 >> $env:CGO_ENABLED = "1"
+
+ $jobs = 1..100 | ForEach-Object {                          
+>>     Start-Job -ScriptBlock {
+>>         curl.exe -s -o NUL -w "%{http_code}`n" http://localhost:3000/fixedWindow
+>>     }
+>> }
+>> 
+>> $results = $jobs | Wait-Job | Receive-Job
+>> 
+>> $results | Group-Object | Select-Object Name, Count
+>> 
+>> $jobs | Remove-Job
+
