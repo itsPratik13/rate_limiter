@@ -8,7 +8,7 @@ import (
 
 type Rule struct {
 	Route    string `yaml:"route"`
-	Key_type string `yaml:"key_type"`
+	KeyType string `yaml:"key_type"`
 	Limit    int    `yaml:"limit"`
 	Window   string `yaml:"window"`
 }
