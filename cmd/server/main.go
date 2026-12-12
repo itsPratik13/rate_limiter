@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/itsPratik13/rate_limiter/internal/limiter"
 	"github.com/itsPratik13/rate_limiter/internal/limiter/redis"
+	"github.com/itsPratik13/rate_limiter/internal/limiter/rules"
 )
 
 func health(c *gin.Context) {
@@ -33,10 +35,47 @@ func BlockRequests(l *limiter.Limiter) gin.HandlerFunc {
 		c.Next()
 	}
 }
-func RedisBlockRequests(l *limiter.FixedWindowLimiter) gin.HandlerFunc {
+func RedisBlockRequests(l *limiter.FixedWindowLimiter, m *rules.Manager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		key := "rate_limit:" + c.ClientIP()
-		result, err := l.AllowRedisRequest(c.Request.Context(), key)
+		allRules := m.GetRules()
+		var matchedRule *rules.Rule
+		for i := range allRules {
+			if allRules[i].Route == c.Request.URL.Path {
+				matchedRule = &allRules[i]
+				break
+			}
+
+		}
+		if matchedRule == nil {
+			c.AbortWithStatusJSON(500, gin.H{
+				"message": "no rate limit rule found",
+			})
+			return
+		}
+		limit := int64(matchedRule.Limit)
+		window, errorfound := time.ParseDuration(matchedRule.Window)
+		if errorfound != nil {
+			log.Println("Invalid window:", errorfound)
+			c.AbortWithStatusJSON(500, gin.H{
+				"message": "invalid rate limit configuration",
+			})
+			return
+		}
+		var key string
+		switch matchedRule.KeyType {
+		case "ip":
+			key = "rate_limit:" + c.ClientIP()
+
+		default:
+			c.AbortWithStatusJSON(500, gin.H{
+				"message": "unsupported key type",
+			})
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+	
+		result, err := l.AllowRedisRequest(ctx, key,limit,window)
 		if err != nil {
 			log.Println("Rate limiter error:", err)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
@@ -44,16 +83,16 @@ func RedisBlockRequests(l *limiter.FixedWindowLimiter) gin.HandlerFunc {
 			})
 			return
 		}
-		c.Writer.Header().Set("X-Rate-Limit",strconv.FormatInt(result.Limit,10))
-		c.Writer.Header().Set("X-Retry-After",strconv.FormatInt(result.RetryAfter,10))
-		c.Writer.Header().Set("X-Remaining-Request",strconv.FormatInt(result.Remaining,10))
+		c.Writer.Header().Set("X-Rate-Limit", strconv.FormatInt(result.Limit, 10))
+		c.Writer.Header().Set("X-Retry-After", strconv.FormatInt(result.RetryAfter, 10))
+		c.Writer.Header().Set("X-Remaining-Request", strconv.FormatInt(result.Remaining, 10))
 		if !result.Allowed {
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 				"message": "too many requests",
 			})
 			return
 		}
-	 
+
 		c.Next()
 
 	}
@@ -63,10 +102,21 @@ func main() {
 	router.Use(Logger())
 	rdb := redis.NewRedisClient()
 	defer rdb.Close()
+	manager,err:=rules.CreateManager("config/rules.yaml")
+	if err!=nil{
+		log.Fatal(err)
+	}
+	stop:=make(chan struct{})
+	defer close(stop)
+	err=manager.StartReloadWorker(5*time.Second,stop)
+	if err!=nil{
+		log.Fatal(err)
+	}
+
 	tokenBucket := limiter.NewLimiter(5, 1)
-	redisFixedWindow:=limiter.NewFixedWindowLimiter(rdb,5,10*time.Second)
+	redisFixedWindow := limiter.NewFixedWindowLimiter(rdb)
 
 	router.GET("/tokenBucket", BlockRequests(tokenBucket), health)
-	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow), health)
+	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow,manager), health)
 	router.Run(":3000")
 }

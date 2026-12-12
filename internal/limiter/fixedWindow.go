@@ -14,8 +14,7 @@ var luaScript embed.FS
 
 type FixedWindowLimiter struct {
 	rDB    *redis.Client
-	limit  int64 //max request
-	window time.Duration
+	
 	script *redis.Script
 }
 type FixedWindowLimiterResult struct {
@@ -25,7 +24,7 @@ type FixedWindowLimiterResult struct {
 	Limit      int64
 }
 
-func NewFixedWindowLimiter(rDB *redis.Client, limit int64, window time.Duration) *FixedWindowLimiter {
+func NewFixedWindowLimiter(rDB *redis.Client) *FixedWindowLimiter {
 	//read the lua script
 	content, err := luaScript.ReadFile("redis/fixed_window.lua")
 	if err != nil {
@@ -35,21 +34,19 @@ func NewFixedWindowLimiter(rDB *redis.Client, limit int64, window time.Duration)
 
 	return &FixedWindowLimiter{
 		rDB:    rDB,
-		limit:  limit,
-		window: window,
 		script: script,
 	}
 
 }
-func (l *FixedWindowLimiter) AllowRedisRequest(ctx context.Context, key string) (FixedWindowLimiterResult, error) {
-	result, err := l.script.Run(ctx, l.rDB, []string{key}, int64(l.window.Seconds()), l.limit).Result()
+func (l *FixedWindowLimiter) AllowRedisRequest(ctx context.Context, key string,limit int64,window time.Duration) (FixedWindowLimiterResult, error) {
+	result, err := l.script.Run(ctx, l.rDB, []string{key},window.Seconds(),limit).Result()
 
 	if err != nil {
 		return FixedWindowLimiterResult{
 			Allowed: false,
 			RetryAfter: 0,
 			Remaining: 0,
-			Limit: l.limit,
+			
 		}, err
 	}
 	//return count <= l.limit, nil
@@ -57,11 +54,11 @@ func (l *FixedWindowLimiter) AllowRedisRequest(ctx context.Context, key string) 
 	count := values[0].(int64)
 	remaining := values[1].(int64)
 	ttl := values[2].(int64)
-	allowed := count <= l.limit
+	allowed := count <= limit
 
 	return FixedWindowLimiterResult{
 		Allowed:    allowed,
-		Limit:      l.limit,
+		Limit: limit,
 		Remaining:  remaining,
 		RetryAfter: ttl,
 	},nil
