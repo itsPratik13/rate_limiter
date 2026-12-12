@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -35,20 +36,24 @@ func BlockRequests(l *limiter.Limiter) gin.HandlerFunc {
 func RedisBlockRequests(l *limiter.FixedWindowLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key := "rate_limit:" + c.ClientIP()
-		allowed, err := l.AllowRedisRequest(c.Request.Context(), key)
+		result, err := l.AllowRedisRequest(c.Request.Context(), key)
 		if err != nil {
 			log.Println("Rate limiter error:", err)
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
 				"message": "rate limiter error",
 			})
 			return
 		}
-		if !allowed {
+		c.Writer.Header().Set("X-Rate-Limit",strconv.FormatInt(result.Limit,10))
+		c.Writer.Header().Set("X-Retry-After",strconv.FormatInt(result.RetryAfter,10))
+		c.Writer.Header().Set("X-Remaining-Request",strconv.FormatInt(result.Remaining,10))
+		if !result.Allowed {
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 				"message": "too many requests",
 			})
 			return
 		}
+	 
 		c.Next()
 
 	}
