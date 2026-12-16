@@ -21,6 +21,9 @@ func health(c *gin.Context) {
 func SlidingLog(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "You are on Sliding Log Rate Limiter route"})
 }
+func FixedWindow(c *gin.Context){
+	c.JSON(http.StatusOK,gin.H{"message":"You are on Fixed Window Rate Limiter route"})
+}
 func Logger() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// before the request comes
@@ -127,7 +130,7 @@ func main() {
 	redisSlidingLog := limiter.NewSlidingLogLimiter(rdb)
 
 	router.GET("/tokenBucket", BlockRequests(tokenBucket), health)
-	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow, manager), health)
+	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow, manager), FixedWindow)
 	router.GET("/slidingLog", RedisBlockRequests(redisSlidingLog, manager), SlidingLog)
 
 	router.Run(":3000")
