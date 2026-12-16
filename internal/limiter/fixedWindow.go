@@ -8,7 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-//go:embed redis/fixed_window.lua
+//go:embed redis_scripts/fixed_window.lua
 
 var luaScript embed.FS
 
@@ -26,7 +26,7 @@ type FixedWindowLimiterResult struct {
 
 func NewFixedWindowLimiter(rDB *redis.Client) *FixedWindowLimiter {
 	//read the lua script
-	content, err := luaScript.ReadFile("redis/fixed_window.lua")
+	content, err := luaScript.ReadFile("redis_scripts/fixed_window.lua")
 	if err != nil {
 		panic(err)
 	}

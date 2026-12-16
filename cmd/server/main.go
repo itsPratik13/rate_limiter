@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	redis "github.com/itsPratik13/rate_limiter/config"
 	"github.com/itsPratik13/rate_limiter/internal/limiter"
-	"github.com/itsPratik13/rate_limiter/internal/limiter/redis"
+
+	"github.com/itsPratik13/rate_limiter/internal/limiter/limiterinterface"
 	"github.com/itsPratik13/rate_limiter/internal/limiter/rules"
 )
 
@@ -35,7 +37,7 @@ func BlockRequests(l *limiter.Limiter) gin.HandlerFunc {
 		c.Next()
 	}
 }
-func RedisBlockRequests(l *limiter.FixedWindowLimiter, m *rules.Manager) gin.HandlerFunc {
+func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		allRules := m.GetRules()
 		var matchedRule *rules.Rule
