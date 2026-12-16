@@ -17,3 +17,11 @@ type RateLimiterInterface interface {
 
 	
 }
+type SlidingLogInterface interface{
+	AllowSlidingLog(
+		ctx context.Context,
+		key string,
+		limit int64,
+		window time.Duration,
+	)(limiter.LimiterResult,error)
+}
