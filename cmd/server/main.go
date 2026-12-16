@@ -18,6 +18,9 @@ import (
 func health(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "server is working fine"})
 }
+func SlidingLog(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"message": "You are on Sliding Log Rate Limiter route"})
+}
 func Logger() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// before the request comes
@@ -76,8 +79,8 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
 		defer cancel()
-	
-		result, err := l.AllowRedisRequest(ctx, key,limit,window)
+
+		result, err := l.AllowRedisRequest(ctx, key, limit, window)
 		if err != nil {
 			log.Println("Rate limiter error:", err)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
@@ -99,26 +102,33 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 
 	}
 }
+
 func main() {
 	router := gin.Default()
 	router.Use(Logger())
 	rdb := redis.NewRedisClient()
 	defer rdb.Close()
-	manager,err:=rules.CreateManager("config/rules.yaml")
-	if err!=nil{
+	manager, err := rules.CreateManager("config/rules.yaml")
+	if err != nil {
 		log.Fatal(err)
 	}
-	stop:=make(chan struct{})
+	stop := make(chan struct{})
 	defer close(stop)
-	err=manager.StartReloadWorker(5*time.Second,stop)
-	if err!=nil{
+	err = manager.StartReloadWorker(5*time.Second, stop)
+	if err != nil {
 		log.Fatal(err)
 	}
+	var _ limiterinterface.RateLimiterInterface = (*limiter.FixedWindowLimiter)(nil)
+
+	var _ limiterinterface.RateLimiterInterface = (*limiter.SlidingLogLimiter)(nil)
 
 	tokenBucket := limiter.NewLimiter(5, 1)
 	redisFixedWindow := limiter.NewFixedWindowLimiter(rdb)
+	redisSlidingLog := limiter.NewSlidingLogLimiter(rdb)
 
 	router.GET("/tokenBucket", BlockRequests(tokenBucket), health)
-	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow,manager), health)
+	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow, manager), health)
+	router.GET("/slidingLog", RedisBlockRequests(redisSlidingLog, manager), SlidingLog)
+
 	router.Run(":3000")
 }
