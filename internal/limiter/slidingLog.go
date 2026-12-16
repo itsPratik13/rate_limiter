@@ -9,13 +9,14 @@ import (
 )
 
 //go:embed redis_scripts/sliding_window.lua
+var luaScriptSlidingWindow embed.FS
 
 type SlidingLogLimiter struct {
 	rDB    *redis.Client
 	script *redis.Script
 }
 
-var luaScriptSlidingWindow embed.FS
+
 
 func NewSlidingLogLimiter(rDB *redis.Client) *SlidingLogLimiter {
 	content, err := luaScriptSlidingWindow.ReadFile("redis_scripts/sliding_window.lua")
