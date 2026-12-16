@@ -17,12 +17,7 @@ type FixedWindowLimiter struct {
 	
 	script *redis.Script
 }
-type FixedWindowLimiterResult struct {
-	Allowed    bool
-	RetryAfter int64
-	Remaining  int64
-	Limit      int64
-}
+
 
 func NewFixedWindowLimiter(rDB *redis.Client) *FixedWindowLimiter {
 	//read the lua script
@@ -38,11 +33,11 @@ func NewFixedWindowLimiter(rDB *redis.Client) *FixedWindowLimiter {
 	}
 
 }
-func (l *FixedWindowLimiter) AllowRedisRequest(ctx context.Context, key string,limit int64,window time.Duration) (FixedWindowLimiterResult, error) {
+func (l *FixedWindowLimiter) AllowRedisRequest(ctx context.Context, key string,limit int64,window time.Duration) (LimiterResult, error) {
 	result, err := l.script.Run(ctx, l.rDB, []string{key},window.Seconds(),limit).Result()
 
 	if err != nil {
-		return FixedWindowLimiterResult{
+		return LimiterResult{
 			Allowed: false,
 			RetryAfter: 0,
 			Remaining: 0,
@@ -56,7 +51,7 @@ func (l *FixedWindowLimiter) AllowRedisRequest(ctx context.Context, key string,l
 	ttl := values[2].(int64)
 	allowed := count <= limit
 
-	return FixedWindowLimiterResult{
+	return LimiterResult{
 		Allowed:    allowed,
 		Limit: limit,
 		Remaining:  remaining,

@@ -13,5 +13,7 @@ type RateLimiterInterface interface {
 		key string,
 		limit int64,
 		window time.Duration,
-	)(limiter.FixedWindowLimiterResult,error)
+	)(limiter.LimiterResult,error)
+
+	
 }

@@ -10,8 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 	redis "github.com/itsPratik13/rate_limiter/config"
 	"github.com/itsPratik13/rate_limiter/internal/limiter"
+	"github.com/itsPratik13/rate_limiter/internal/limiterinterface"
 
-	"github.com/itsPratik13/rate_limiter/internal/limiter/limiterinterface"
 	"github.com/itsPratik13/rate_limiter/internal/limiter/rules"
 )
 

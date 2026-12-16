@@ -1,11 +1,11 @@
 
 rules:
-  - route: /tokenBucket
-    key_type: ip
-    limit: 5
-    window: 10s
-
   - route: /fixedWindow
+    key_type: ip
+    limit: 10
+    window: 1m
+
+  - route: /slidingLog
     key_type: ip
     limit: 10
     window: 1m
