@@ -9,3 +9,8 @@ rules:
     key_type: ip
     limit: 10
     window: 1m
+
+  - route: /slidingWindowCounter
+    key_type: ip
+    limit: 10
+    window: 1m  
