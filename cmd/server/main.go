@@ -21,11 +21,15 @@ func health(c *gin.Context) {
 func SlidingLog(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "You are on Sliding Log Rate Limiter route"})
 }
-func SlidingWindowCounter(c *gin.Context){
-	c.JSON(http.StatusOK,gin.H{"message":"You are on Sliding Window Rate Limiter route"})
+func SlidingWindowCounter(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"message": "You are on Sliding Window Rate Limiter route"})
 }
-func FixedWindow(c *gin.Context){
-	c.JSON(http.StatusOK,gin.H{"message":"You are on Fixed Window Rate Limiter route"})
+func FixedWindow(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"message": "You are on Fixed Window Rate Limiter route"})
+}
+func LeakyBucket(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"message": "You are on Leaky Bucket Limiter route"})
+
 }
 func Logger() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -124,20 +128,23 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// check if we are using correct interface during compilation
 	var _ limiterinterface.RateLimiterInterface = (*limiter.FixedWindowLimiter)(nil)
-
+	var _ limiterinterface.RateLimiterInterface = (*limiter.LeakyBucket)(nil)
 	var _ limiterinterface.RateLimiterInterface = (*limiter.SlidingLogLimiter)(nil)
-	var _ limiterinterface.RateLimiterInterface=(*limiter.SlidingWindowCounter)(nil)
+	var _ limiterinterface.RateLimiterInterface = (*limiter.SlidingWindowCounter)(nil)
 
 	tokenBucket := limiter.NewLimiter(5, 1)
 	redisFixedWindow := limiter.NewFixedWindowLimiter(rdb)
 	redisSlidingLog := limiter.NewSlidingLogLimiter(rdb)
-	redisSlidingWindowCounter:=limiter.NewSlidingWindowCounter(rdb)
+	redisSlidingWindowCounter := limiter.NewSlidingWindowCounter(rdb)
+	redisLeakyBucket := limiter.NewLeakyBucket(rdb)
 
 	router.GET("/tokenBucket", BlockRequests(tokenBucket), health)
 	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow, manager), FixedWindow)
 	router.GET("/slidingLog", RedisBlockRequests(redisSlidingLog, manager), SlidingLog)
-	router.GET("/slidingWindowCounter",RedisBlockRequests(redisSlidingWindowCounter,manager),SlidingWindowCounter)
+	router.GET("/slidingWindowCounter", RedisBlockRequests(redisSlidingWindowCounter, manager), SlidingWindowCounter)
+	router.GET("/leakyBucket", RedisBlockRequests(redisLeakyBucket, manager), LeakyBucket)
 
 	router.Run(":3000")
 }
