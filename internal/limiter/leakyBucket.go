@@ -18,7 +18,7 @@ type LeakyBucket struct {
 }
 
 func NewLeakyBucket(rDB *redis.Client) *LeakyBucket {
-	content, err := luaScript.ReadFile("redis_scripts/leaky_bucket.lua")
+	content, err := luaScriptLeakyBucket.ReadFile("redis_scripts/leaky_bucket.lua")
 	if err != nil {
 		panic(err)
 	}

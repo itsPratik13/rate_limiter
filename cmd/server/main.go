@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -118,7 +119,7 @@ func main() {
 	router.Use(Logger())
 	rdb := redis.NewRedisClient()
 	defer rdb.Close()
-	manager, err := rules.CreateManager("config/rules.yaml")
+	manager, err := rules.CreateManager("../../config/rules.yaml")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -146,5 +147,10 @@ func main() {
 	router.GET("/slidingWindowCounter", RedisBlockRequests(redisSlidingWindowCounter, manager), SlidingWindowCounter)
 	router.GET("/leakyBucket", RedisBlockRequests(redisLeakyBucket, manager), LeakyBucket)
 
-	router.Run(":3000")
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+
+	}
+	router.Run(":"+ port)
 }
