@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	redis "github.com/itsPratik13/rate_limiter/config"
+	"github.com/itsPratik13/rate_limiter/config"
 	"github.com/itsPratik13/rate_limiter/internal/limiter"
 	"github.com/itsPratik13/rate_limiter/internal/limiterinterface"
 
@@ -17,7 +17,10 @@ import (
 )
 
 func health(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"message": "server is working fine"})
+	c.JSON(http.StatusOK, gin.H{
+		"message": "server is working fine",
+		"port":    os.Getenv("PORT"),
+	})
 }
 func SlidingLog(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "You are on Sliding Log Rate Limiter route"})
@@ -80,7 +83,13 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 		var key string
 		switch matchedRule.KeyType {
 		case "ip":
-			key = "rate_limit:" + c.ClientIP()
+			key = "rate_limit:" + matchedRule.Route + ":" + c.ClientIP()
+			log.Printf(
+				"ClientIP=%s | Route=%s | RedisKey=%s",
+				c.ClientIP(),
+				matchedRule.Route,
+				key,
+			)
 
 		default:
 			c.AbortWithStatusJSON(500, gin.H{
@@ -116,6 +125,14 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 
 func main() {
 	router := gin.Default()
+	//trust local reverse proxy we setup
+	ok := router.SetTrustedProxies([]string{
+		"127.0.0.1",
+		"::1",
+	})
+	if ok != nil {
+		log.Fatal(ok)
+	}
 	router.Use(Logger())
 	rdb := redis.NewRedisClient()
 	defer rdb.Close()
@@ -135,13 +152,14 @@ func main() {
 	var _ limiterinterface.RateLimiterInterface = (*limiter.SlidingLogLimiter)(nil)
 	var _ limiterinterface.RateLimiterInterface = (*limiter.SlidingWindowCounter)(nil)
 
-	tokenBucket := limiter.NewLimiter(5, 1)
+	//tokenBucket := limiter.NewLimiter(5, 1)
 	redisFixedWindow := limiter.NewFixedWindowLimiter(rdb)
 	redisSlidingLog := limiter.NewSlidingLogLimiter(rdb)
 	redisSlidingWindowCounter := limiter.NewSlidingWindowCounter(rdb)
 	redisLeakyBucket := limiter.NewLeakyBucket(rdb)
 
-	router.GET("/tokenBucket", BlockRequests(tokenBucket), health)
+	router.GET("/health",health)
+	//router.GET("/tokenBucket", BlockRequests(tokenBucket), health)
 	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow, manager), FixedWindow)
 	router.GET("/slidingLog", RedisBlockRequests(redisSlidingLog, manager), SlidingLog)
 	router.GET("/slidingWindowCounter", RedisBlockRequests(redisSlidingWindowCounter, manager), SlidingWindowCounter)
@@ -152,5 +170,5 @@ func main() {
 		port = "3000"
 
 	}
-	router.Run(":"+ port)
+	router.Run(":" + port)
 }

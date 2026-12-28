@@ -45,7 +45,7 @@ func (l *LeakyBucket) AllowRedisRequest(ctx context.Context,
 		)
 	}
 	//current timestamp in Milliseconds
-	currentTimeStamp := time.Now().Unix()
+	currentTimeStamp := time.Now().UnixMilli()
 
 	result, error := l.script.Run(ctx, l.rDB, []string{key}, limit, leakInterval, currentTimeStamp).Result()
 	if error != nil {
@@ -59,7 +59,7 @@ func (l *LeakyBucket) AllowRedisRequest(ctx context.Context,
 			result,
 		)
 	}
-	allowed := values[0].(bool)
+	allowed := values[0].(int64) == 1
 	remaining := values[1].(int64)
 	retryafter := values[2].(int64)
 	return LimiterResult{
