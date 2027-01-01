@@ -12,6 +12,9 @@ import (
 	"github.com/itsPratik13/rate_limiter/config"
 	"github.com/itsPratik13/rate_limiter/internal/limiter"
 	"github.com/itsPratik13/rate_limiter/internal/limiterinterface"
+	"github.com/itsPratik13/rate_limiter/internal/monitoring"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/itsPratik13/rate_limiter/internal/limiter/rules"
 )
@@ -54,7 +57,7 @@ func BlockRequests(l *limiter.Limiter) gin.HandlerFunc {
 		c.Next()
 	}
 }
-func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manager) gin.HandlerFunc {
+func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manager, metrics *monitoring.Metrics, algorithm monitoring.Algorithm) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		allRules := m.GetRules()
 		var matchedRule *rules.Rule
@@ -66,6 +69,7 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 
 		}
 		if matchedRule == nil {
+			metrics.IncrementErrorRequest(algorithm)
 			c.AbortWithStatusJSON(500, gin.H{
 				"message": "no rate limit rule found",
 			})
@@ -75,6 +79,7 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 		window, errorfound := time.ParseDuration(matchedRule.Window)
 		if errorfound != nil {
 			log.Println("Invalid window:", errorfound)
+			metrics.IncrementErrorRequest(algorithm)
 			c.AbortWithStatusJSON(500, gin.H{
 				"message": "invalid rate limit configuration",
 			})
@@ -92,6 +97,7 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 			)
 
 		default:
+			metrics.IncrementErrorRequest(algorithm)
 			c.AbortWithStatusJSON(500, gin.H{
 				"message": "unsupported key type",
 			})
@@ -103,6 +109,7 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 		result, err := l.AllowRedisRequest(ctx, key, limit, window)
 		if err != nil {
 			log.Println("Rate limiter error:", err)
+			metrics.IncrementErrorRequest(algorithm)
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
 				"message": "rate limiter error",
 			})
@@ -112,11 +119,13 @@ func RedisBlockRequests(l limiterinterface.RateLimiterInterface, m *rules.Manage
 		c.Writer.Header().Set("X-Retry-After", strconv.FormatInt(result.RetryAfter, 10))
 		c.Writer.Header().Set("X-Remaining-Request", strconv.FormatInt(result.Remaining, 10))
 		if !result.Allowed {
+			metrics.IncrementNotAllowedRequest(algorithm)
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 				"message": "too many requests",
 			})
 			return
 		}
+		metrics.IncrementAllowedRequest(algorithm)
 
 		c.Next()
 
@@ -134,8 +143,16 @@ func main() {
 		log.Fatal(ok)
 	}
 	router.Use(Logger())
+	//prometheus client
+	reg := prometheus.NewRegistry()
+	m, err := monitoring.NewMetrics(reg)
+	if err != nil {
+		log.Fatal("Failed to initialize metrics:", err)
+	}
+	// new redis client
 	rdb := redis.NewRedisClient()
 	defer rdb.Close()
+	// rule manager created
 	manager, err := rules.CreateManager("../../config/rules.yaml")
 	if err != nil {
 		log.Fatal(err)
@@ -158,12 +175,18 @@ func main() {
 	redisSlidingWindowCounter := limiter.NewSlidingWindowCounter(rdb)
 	redisLeakyBucket := limiter.NewLeakyBucket(rdb)
 
-	router.GET("/health",health)
+	//health route
+	router.GET("/health", health)
+
+	//routes to algorithms
 	//router.GET("/tokenBucket", BlockRequests(tokenBucket), health)
-	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow, manager), FixedWindow)
-	router.GET("/slidingLog", RedisBlockRequests(redisSlidingLog, manager), SlidingLog)
-	router.GET("/slidingWindowCounter", RedisBlockRequests(redisSlidingWindowCounter, manager), SlidingWindowCounter)
-	router.GET("/leakyBucket", RedisBlockRequests(redisLeakyBucket, manager), LeakyBucket)
+	router.GET("/fixedWindow", RedisBlockRequests(redisFixedWindow, manager,m,monitoring.FixedWindow), FixedWindow)
+	router.GET("/slidingLog", RedisBlockRequests(redisSlidingLog, manager,m,monitoring.SlidingLog), SlidingLog)
+	router.GET("/slidingWindowCounter", RedisBlockRequests(redisSlidingWindowCounter, manager,m,monitoring.SlidingWindowCounter), SlidingWindowCounter)
+	router.GET("/leakyBucket", RedisBlockRequests(redisLeakyBucket, manager,m,monitoring.LeakyBucket), LeakyBucket)
+	
+	// expose the metrics over http
+	router.GET("/metrics",gin.WrapH(promhttp.HandlerFor(reg,promhttp.HandlerOpts{})))
 
 	port := os.Getenv("PORT")
 	if port == "" {
